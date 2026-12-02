@@ -1,4 +1,4 @@
-export type DiscardReason = "OTP";
+export type DiscardReason = "OTP" | "SELF_TRANSFER";
 
 export interface DiscardMatch {
   reason: DiscardReason;
@@ -13,7 +13,7 @@ interface DiscardRuleDefinition {
 
 /**
  * Universal Ingestion Discard Registry.
- * Only bank-agnostic, 100% confidence non-spend patterns (OTPs, verification codes).
+ * High-confidence non-spend patterns (OTPs, verification codes, and known self-transfers).
  * All other messages proceed to the bank parser; if unmatched, they land in unparsed_transactions.
  */
 const DISCARD_RULES: DiscardRuleDefinition[] = [
@@ -21,6 +21,16 @@ const DISCARD_RULES: DiscardRuleDefinition[] = [
     name: "One-Time Password",
     reason: "OTP",
     regex: /\bOTP\b|One-Time Password/i,
+  },
+  {
+    name: "Kotak Bank Add Money",
+    reason: "SELF_TRANSFER",
+    regex: /^(?:Sent|Spent)\s+Rs\.?[\s\S]*\b(?:To|at)\s+Kotak\s+Mahindra\s+Bank\s+Ltd\b/i,
+  },
+  {
+    name: "Self UPI Transfer (Ashish)",
+    reason: "SELF_TRANSFER",
+    regex: /^(?:Sent|Spent)\s+Rs\.?[\s\S]*\b(?:To|at)\s+(?:UPI-)?ASHISH\s+(?:KUMAR\s+)?JHA\b/i,
   },
 ];
 

@@ -14,6 +14,9 @@ export interface ResolvedMerchant {
  * To add a new merchant: simply add { pattern: /keyword|vpa/i, merchant: "Name", category: "slug" }.
  */
 export const MERCHANT_RULES: MerchantRule[] = [
+  // Family Transfers (Normalized name; manual exclude when pocket allowance)
+  { pattern: /\bprerna\s+thakur\b/i, merchant: "Prerna Thakur", category: "others" },
+
   // 1. Food & Dining
   { pattern: /swiggy/i, merchant: "Swiggy", category: "dining" },
   { pattern: /zomato/i, merchant: "Zomato", category: "dining" },

@@ -193,6 +193,39 @@ const BANK_REGISTRY: BankTemplateGroup[] = [
 // ============================================================================
 // 2. MAIN PARSER ENTRYPOINT
 // ============================================================================
+function matchTemplates(
+  templates: TemplateDefinition[],
+  cleanMsg: string,
+  fallbackDate: string,
+  templatePrefix = ""
+): ParsedTransaction | null {
+  for (const t of templates) {
+    const match = cleanMsg.match(t.regex);
+    if (match && match.groups) {
+      const { amount: amtStr, last4, merchant: rawMerchant, date: rawDate } = match.groups;
+      const amount = amtStr ? Math.round(parseFloat(amtStr.replace(/,/g, "")) * 100) / 100 : null;
+      if (amount !== null && !isNaN(amount)) {
+        const { merchant, category } = resolveMerchant(
+          rawMerchant || (t.type === "CREDIT" ? "Refund" : null)
+        );
+        const transactionDate = parseTransactionDate(rawDate, fallbackDate);
+
+        return {
+          amount,
+          type: t.type,
+          merchant,
+          last4: last4 || null,
+          method: t.method,
+          category,
+          transactionDate,
+          templateName: `${templatePrefix}${t.name}`,
+        };
+      }
+    }
+  }
+  return null;
+}
+
 export function parseBankSms(
   message: string,
   sender: string,
@@ -204,54 +237,14 @@ export function parseBankSms(
   // STEP 1: Sender-Keyed Template Matching
   const group = BANK_REGISTRY.find((g) => g.senderMatch.test(cleanSender));
   if (group) {
-    for (const t of group.templates) {
-      const match = cleanMsg.match(t.regex);
-      if (match && match.groups) {
-        const { amount: amtStr, last4, merchant: rawMerchant, date: rawDate } = match.groups;
-        const amount = amtStr ? Math.round(parseFloat(amtStr.replace(/,/g, "")) * 100) / 100 : null;
-        if (amount !== null && !isNaN(amount)) {
-          const { merchant, category } = resolveMerchant(rawMerchant || (t.type === "CREDIT" ? "Refund" : null));
-          const transactionDate = parseTransactionDate(rawDate, fallbackDate);
-
-          return {
-            amount,
-            type: t.type,
-            merchant,
-            last4: last4 || null,
-            method: t.method,
-            category,
-            transactionDate,
-            templateName: t.name,
-          };
-        }
-      }
-    }
+    const matched = matchTemplates(group.templates, cleanMsg, fallbackDate);
+    if (matched) return matched;
   }
 
   // STEP 2: Fallback Generic Matcher (if sender didn't match a specific bank group)
-  for (const group of BANK_REGISTRY) {
-    for (const t of group.templates) {
-      const match = cleanMsg.match(t.regex);
-      if (match && match.groups) {
-        const { amount: amtStr, last4, merchant: rawMerchant, date: rawDate } = match.groups;
-        const amount = amtStr ? Math.round(parseFloat(amtStr.replace(/,/g, "")) * 100) / 100 : null;
-        if (amount !== null && !isNaN(amount)) {
-          const { merchant, category } = resolveMerchant(rawMerchant || (t.type === "CREDIT" ? "Refund" : null));
-          const transactionDate = parseTransactionDate(rawDate, fallbackDate);
-
-          return {
-            amount,
-            type: t.type,
-            merchant,
-            last4: last4 || null,
-            method: t.method,
-            category,
-            transactionDate,
-            templateName: `Fallback:${t.name}`,
-          };
-        }
-      }
-    }
+  for (const candidateGroup of BANK_REGISTRY) {
+    const matched = matchTemplates(candidateGroup.templates, cleanMsg, fallbackDate, "Fallback:");
+    if (matched) return matched;
   }
 
   // STEP 3: Return null if no template matched
