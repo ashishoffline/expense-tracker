@@ -18,6 +18,8 @@ interface TemplateDefinition {
   method: "CARD" | "UPI" | "NETBANKING";
   // Regex with named capture groups: amount, last4, merchant, date
   regex: RegExp;
+  defaultMerchant?: string;
+  defaultCategory?: string;
 }
 
 interface BankTemplateGroup {
@@ -96,6 +98,15 @@ const BANK_REGISTRY: BankTemplateGroup[] = [
         type: "DEBIT",
         method: "CARD",
         regex: /^Bill\s+Paid:\s*(?<merchant>.+?)(?:\s+Bill(?:\s+[\w\d]+)?)?\s+of\s+Rs\.?\s*(?<amount>[\d,.]+)\s+paid\s+on\s+(?<date>\d{2}-[A-Za-z]{3}-\d{2,4})\s+from\s+HDFC\s+Bank\s+Credit\s+Card\s+[xX*]+(?<last4>\d{4})/i,
+      },
+      // Template G: HDFC NEFT Monthly Rent (exact fixed amount 46,000; other NEFTs stay unparsed)
+      {
+        name: "HDFC NEFT Rent",
+        type: "DEBIT",
+        method: "NETBANKING",
+        regex: /^Amt\s+Deducted!\s*Rs\.?\s*(?<amount>46,?000(?:\.00)?)\s+from\s+your\s+HDFC\s+Bank\s+A\/[cC]\s+[xX*]+(?<last4>\d{4})\s+for\s+NEFT\s+(?:txn|transaction)\s+via\s+HDFC\s+Bank\s+Online\s+Banking/i,
+        defaultMerchant: "Rent (Landlord)",
+        defaultCategory: "rent",
       },
     ],
   },
@@ -205,18 +216,18 @@ function matchTemplates(
       const { amount: amtStr, last4, merchant: rawMerchant, date: rawDate } = match.groups;
       const amount = amtStr ? Math.round(parseFloat(amtStr.replace(/,/g, "")) * 100) / 100 : null;
       if (amount !== null && !isNaN(amount)) {
-        const { merchant, category } = resolveMerchant(
-          rawMerchant || (t.type === "CREDIT" ? "Refund" : null)
-        );
+        const resolved = t.defaultMerchant && t.defaultCategory
+          ? { merchant: t.defaultMerchant, category: t.defaultCategory }
+          : resolveMerchant(rawMerchant || (t.type === "CREDIT" ? "Refund" : null));
         const transactionDate = parseTransactionDate(rawDate, fallbackDate);
 
         return {
           amount,
           type: t.type,
-          merchant,
+          merchant: resolved.merchant,
           last4: last4 || null,
           method: t.method,
-          category,
+          category: resolved.category,
           transactionDate,
           templateName: `${templatePrefix}${t.name}`,
         };

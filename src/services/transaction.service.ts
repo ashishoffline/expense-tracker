@@ -70,9 +70,9 @@ export async function captureTransaction(
   }
 
   // 2. Identity & Timestamps
-  const id = await generateDedupId(sender, message);
   const nowIST = toISTString();
   const normalizedReceivedAt = toISTString(receivedAt);
+  const id = await generateDedupId(sender, message, normalizedReceivedAt);
   const sourceUser = source || "unknown";
 
   // 3. Parse Bank SMS
