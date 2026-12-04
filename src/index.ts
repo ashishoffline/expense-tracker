@@ -6,6 +6,10 @@ import {
   reprocessTransactions,
   updateTransaction,
 } from "./services/transaction.service";
+import {
+  extractCaptureFromZohoEmail,
+  type ZohoEmailWebhookPayload,
+} from "./utils/email";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -142,33 +146,30 @@ app.patch("/transactions/:id", async (c) => {
   return c.json(result, result.success ? 200 : 400);
 });
 
-// 5. Email Webhook Ingestion (POST /capture/email - Protected, inspection/logging mode)
+// 5. Email Webhook Ingestion (POST /capture/email - Protected)
 app.post("/capture/email", async (c) => {
   if (!isAuthorized(c)) {
     return c.json({ success: false, error: "Unauthorized" }, 401);
   }
 
-  const rawBody = await c.req.text();
-  let parsedBody: unknown = rawBody;
-  if (rawBody) {
-    try {
-      parsedBody = JSON.parse(rawBody);
-    } catch {
-      // Keep rawBody as string if Zoho sends non-JSON payload (e.g., handshake or form-encoded)
-    }
+  let body: ZohoEmailWebhookPayload;
+  try {
+    body = await c.req.json<ZohoEmailWebhookPayload>();
+  } catch {
+    return c.json({ success: false, error: "Invalid JSON payload" }, 400);
   }
 
-  console.log(
-    "[ZOHO_WEBHOOK]",
-    JSON.stringify({
-      source: c.req.query("source") || null,
-      contentType: c.req.header("Content-Type") || null,
-      hookSignature: c.req.header("X-Hook-Signature") || null,
-      payload: parsedBody,
-    })
-  );
+  const capturePayload = extractCaptureFromZohoEmail(body, c.req.query("source"));
+  if (!capturePayload) {
+    return c.json({ success: true, action: "ignored", reason: "WEBHOOK_VERIFICATION_OR_EMPTY" }, 200);
+  }
 
-  return c.json({ success: true, received: true }, 200);
+  // Temporary dry-run inspection mode: log cleaned plain-text payload without writing to DB
+  console.log("[EMAIL_CAPTURE_DRYRUN]", JSON.stringify(capturePayload));
+  return c.json({ success: true, dryRun: true, extracted: capturePayload }, 200);
+
+  // const result = await captureTransaction(c.env.DB, capturePayload);
+  // return c.json(result.data, result.status);
 });
 
 // 6. Health Check (Public)

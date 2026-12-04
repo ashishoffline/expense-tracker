@@ -184,6 +184,12 @@ const BANK_REGISTRY: BankTemplateGroup[] = [
         method: "CARD",
         regex: /^HSBC\s+Credit\s+Card\s+[xX*]+(?<last4>\d{4})\s+used\s+at\s+(?<merchant>.+?)\s+for\s+INR\s+(?<amount>[\d,.]+)\s+on\s+(?<date>\d{2}\/\d{2}\/\d{2})/i,
       },
+      {
+        name: "HSBC Credit Card Email Alert",
+        type: "DEBIT",
+        method: "CARD",
+        regex: /HSBC\s+Credit\s+Card\s+[xX*]+(?<last4>\d{4})\s+was\s+used\s+for\s+a\s+transaction\s+of\s+INR\s+(?<amount>[\d,.]+)\s+at\s+(?<merchant>.+?)\s+on\s+(?<date>\d{2}\/\d{2}\/\d{2,4})/i,
+      },
     ],
   },
 
