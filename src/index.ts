@@ -142,7 +142,36 @@ app.patch("/transactions/:id", async (c) => {
   return c.json(result, result.success ? 200 : 400);
 });
 
-// 5. Health Check (Public)
+// 5. Email Webhook Ingestion (POST /capture/email - Protected, inspection/logging mode)
+app.post("/capture/email", async (c) => {
+  if (!isAuthorized(c)) {
+    return c.json({ success: false, error: "Unauthorized" }, 401);
+  }
+
+  const rawBody = await c.req.text();
+  let parsedBody: unknown = rawBody;
+  if (rawBody) {
+    try {
+      parsedBody = JSON.parse(rawBody);
+    } catch {
+      // Keep rawBody as string if Zoho sends non-JSON payload (e.g., handshake or form-encoded)
+    }
+  }
+
+  console.log(
+    "[ZOHO_WEBHOOK]",
+    JSON.stringify({
+      source: c.req.query("source") || null,
+      contentType: c.req.header("Content-Type") || null,
+      hookSignature: c.req.header("X-Hook-Signature") || null,
+      payload: parsedBody,
+    })
+  );
+
+  return c.json({ success: true, received: true }, 200);
+});
+
+// 6. Health Check (Public)
 app.get("/health", async (c) => {
   try {
     const result = await c.env.DB.prepare("SELECT 1 as connected").first<{ connected: number }>();
