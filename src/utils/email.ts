@@ -103,6 +103,7 @@ export function extractCaptureFromZohoEmail(
   return {
     sender,
     message,
+    channel: "EMAIL",
     source: source?.trim() || undefined,
     receivedAt,
   };

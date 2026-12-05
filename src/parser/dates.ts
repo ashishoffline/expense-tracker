@@ -58,20 +58,36 @@ export function parseTransactionDate(
     return `${hdfcDateTime[1]} ${hdfcDateTime[2]}`;
   }
 
-  // 2. Format: DD-MM-YY HH:MM:SS (Axis card spend)
-  const axisDate = trimmed.match(/^(\d{2})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2}):(\d{2})/);
-  if (axisDate) {
-    const [, d, m, y, hh, mm, ss] = axisDate;
-    return `20${y}-${m}-${d} ${hh}:${mm}:${ss}`;
+  // 2. Format: DD-MM-YY HH:MM:SS, DD/MM/YYYY HH:MM:SS, or DD-MM-YYYY, HH:MM:SS IST (Axis & Kotak)
+  const numericDateTime = trimmed.match(
+    /^(\d{2})[-/](\d{2})[-/](\d{2,4}),?\s+(\d{2}):(\d{2}):(\d{2})(?:\s*IST)?$/i
+  );
+  if (numericDateTime) {
+    const [, d, m, rawY, hh, mm, ss] = numericDateTime;
+    const y = rawY.length === 2 ? `20${rawY}` : rawY;
+    return `${y}-${m}-${d} ${hh}:${mm}:${ss}`;
   }
 
-  // 3. Format: DD-Mon-YY or DD/Mon/YYYY [at HH:MM:SS] (e.g. 04-Oct-26 or 05-OCT-26 at 14:32:05)
+  // 2b. Format: DD-MM-YYYY hh:mm:ss am/pm (IndusInd Credit Card email)
+  const indusIndDate = trimmed.match(
+    /^(\d{2})-(\d{2})-(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})\s*(am|pm)$/i
+  );
+  if (indusIndDate) {
+    const [, d, m, y, rawHh, mm, ss, ampm] = indusIndDate;
+    let hour = parseInt(rawHh, 10);
+    const period = ampm.toLowerCase();
+    if (period === "pm" && hour < 12) hour += 12;
+    if (period === "am" && hour === 12) hour = 0;
+    return `${y}-${m}-${d} ${String(hour).padStart(2, "0")}:${mm}:${ss}`;
+  }
+
+  // 3. Format: DD-Mon-YY or DD Mon, YYYY [at HH:MM:SS] (e.g. 04-Oct-26 or 15 Oct, 2026 at 21:41:13)
   const monMap: Record<string, string> = {
     jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06",
     jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12",
   };
   const monDate = trimmed.match(
-    /^(\d{2})[-/]([A-Za-z]{3})[-/](\d{2,4})(?:\s+(?:at\s+)?(\d{2}):(\d{2}):(\d{2}))?$/i
+    /^(\d{2})[-/ ]([A-Za-z]{3})[-/ ,]+(\d{2,4})(?:\s+(?:at\s+)?(\d{2}):(\d{2}):(\d{2}))?$/i
   );
   if (monDate) {
     const [, d, monStr, rawY, hh, mm, ss] = monDate;
@@ -83,6 +99,21 @@ export function parseTransactionDate(
       }
     }
     // Date only (no time) -> discard in favor of fallbackDate
+    return toISTString(fallbackDate);
+  }
+
+  // 3b. Format: Mon DD, YYYY at HH:MM:SS (e.g. Oct 17, 2026 at 10:42:57 - ICICI email)
+  const usMonDate = trimmed.match(
+    /^([A-Za-z]{3})\s+(\d{1,2}),\s+(\d{4})(?:\s+(?:at\s+)?(\d{2}):(\d{2}):(\d{2}))?$/i
+  );
+  if (usMonDate) {
+    const [, monStr, rawD, y, hh, mm, ss] = usMonDate;
+    if (hh && mm && ss) {
+      const m = monMap[monStr.toLowerCase()];
+      if (m) {
+        return `${y}-${m}-${rawD.padStart(2, "0")} ${hh}:${mm}:${ss}`;
+      }
+    }
     return toISTString(fallbackDate);
   }
 

@@ -25,12 +25,12 @@ const DISCARD_RULES: DiscardRuleDefinition[] = [
   {
     name: "Kotak Bank Add Money",
     reason: "SELF_TRANSFER",
-    regex: /^(?:Sent|Spent)\s+Rs\.?[\s\S]*\b(?:To|at)\s+Kotak\s+Mahindra\s+Bank\s+Ltd\b/i,
+    regex: /(?:(?:^Sent|^Spent)\s+Rs\.?[\s\S]*\b(?:To|at)|is\s+debited[\s\S]*?\btowards|has\s+been\s+debited[\s\S]*?\bPaid\s+to)\s+[^\r\n]*\bKotak\s+Mahindra\s+Bank\s+Ltd\b/i,
   },
   {
     name: "Self UPI Transfer (Ashish)",
     reason: "SELF_TRANSFER",
-    regex: /^(?:Sent|Spent)\s+Rs\.?[\s\S]*\b(?:To|at)\s+(?:UPI-)?ASHISH\s+(?:KUMAR\s+)?JHA\b/i,
+    regex: /(?:(?:^Sent|^Spent)\s+Rs\.?[\s\S]*\b(?:To|at)|is\s+debited[\s\S]*?\btowards|has\s+been\s+debited[\s\S]*?\bPaid\s+to)\s+[^\r\n]*\b(?:UPI-)?ASHISH\s+(?:KUMAR\s+)?JHA\b/i,
   },
 ];
 

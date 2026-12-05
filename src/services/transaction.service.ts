@@ -1,11 +1,12 @@
 import { matchDiscardRule } from "../parser/discard";
-import { parseBankSms, type ParsedTransaction } from "../parser";
+import { parseTransaction, type ParseChannel } from "../parser";
 import { toISTString } from "../parser/dates";
 import { generateDedupId } from "../utils/crypto";
 
 export interface CapturePayload {
   sender: string;
   message: string;
+  channel: ParseChannel;
   receivedAt?: string;
   source?: string;
 }
@@ -42,11 +43,11 @@ async function lookupAccountId(db: D1Database, last4: string | null): Promise<st
 }
 
 /**
- * Ingests and processes an incoming SMS message.
+ * Ingests and processes an incoming bank alert (SMS or Email).
  *
  * Pipeline:
- * 1. Discard check -> If matched (universal OTP), silently ignore with 200 (zero DB writes).
- * 2. Parse check -> Calls parseBankSms(message, sender, fallbackDate).
+ * 1. Discard check -> If matched (OTP / Self-Transfer), silently ignore with 200 (zero DB writes).
+ * 2. Parse check -> Calls parseTransaction(message, sender, fallbackDate, channel).
  *    - If parsed: inserts into `transactions` (all financial fields guaranteed, zero NULLs).
  *    - If unparsed: moves into `unparsed_transactions` (quarantine DLQ table for manual review).
  */
@@ -54,9 +55,9 @@ export async function captureTransaction(
   db: D1Database,
   payload: CapturePayload
 ): Promise<ServiceResult> {
-  const { sender, message, source, receivedAt } = payload;
+  const { sender, message, source, receivedAt, channel } = payload;
 
-  // 1. High-Confidence Universal Discard Gate (OTPs)
+  // 1. High-Confidence Universal Discard Gate (OTPs & Self-Transfers)
   const discard = matchDiscardRule(message);
   if (discard) {
     return {
@@ -75,8 +76,8 @@ export async function captureTransaction(
   const id = await generateDedupId(sender, message, normalizedReceivedAt);
   const sourceUser = source || "unknown";
 
-  // 3. Parse Bank SMS
-  const parsed = parseBankSms(message, sender, normalizedReceivedAt);
+  // 3. Parse Bank Alert using Channel-Specific Registry (SMS vs EMAIL)
+  const parsed = parseTransaction(message, sender, normalizedReceivedAt, channel);
 
   try {
     if (parsed) {
@@ -220,7 +221,9 @@ export async function reprocessTransactions(
       continue;
     }
 
-    const parsed = parseBankSms(row.raw_message, row.sender, row.transaction_date);
+    const channel: ParseChannel =
+      row.sender.includes("@") || row.raw_message.startsWith("Subject:") ? "EMAIL" : "SMS";
+    const parsed = parseTransaction(row.raw_message, row.sender, row.transaction_date, channel);
     if (parsed) {
       const accountId = await lookupAccountId(db, parsed.last4);
       const nowIST = toISTString();

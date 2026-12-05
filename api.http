@@ -17,8 +17,9 @@ Content-Type: application/json
 Authorization: Bearer {{token}}
 
 {
-  "sender": "IDFCFB-S",
-  "message": "Spent Rs.555.16 from A/C XX4870 at Zomato Online Order on 13/10/26. Not you? Call 180010888/SMS BLOCK (last 4 digit of card) to 5676732. IDFC FIRST Bank"
+  "sender": "HDFCBK-S",
+  "message": "Amt Deducted! Rs.46000 from your HDFC Bank A/c XX0509 for NEFT txn via HDFC Bank Online Banking Not you?Call 18002586161/SMS BLOCK OB to 7308080808",
+  "receivedAt": "2026-12-04T07:52:00"
 }
 
 
@@ -29,8 +30,7 @@ Authorization: Bearer {{token}}
 
 {
   "ids": [
-    "2f2702224a68e09bb6094258993c7e03c44d567c0ccdb1d127f81b5470e730e2",
-    "85cc82b58204606f5419680e3bcdaf6e2b90b6c43fb0862b4dec7ad6802f2c4d"
+    "77db582a33089802da6bd0865dd85f8bc16e62fc2f23b18fdefb2191f8ab1c27"
   ]
 }
 
@@ -65,6 +65,21 @@ Authorization: Bearer {{token}}
 
 {
   "exclude": false
+}
+
+
+### 7. Test Email Webhook Ingestion (Inspection Mode)
+POST {{baseUrl}}/capture/email?apiKey={{token}}&source=ashish
+Content-Type: application/json
+
+{
+  "sender": "HDFC Bank Alerts",
+  "subject": "Alert : Update on your HDFC Bank Account",
+  "receivedTime": "1733329000000",
+  "messageId": "1555407586988000002",
+  "fromAddress": "alerts@hdfcbank.net",
+  "html": "<div>Dear Customer, Rs. 250.00 has been debited from account **0509...</div>",
+  "toAddress": "ashish@ashishjha.dev"
 }
 
 

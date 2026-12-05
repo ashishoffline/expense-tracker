@@ -76,6 +76,7 @@ export const MERCHANT_RULES: MerchantRule[] = [
 
   // 6. Bills & Utilities
   { pattern: /\blic\b|licnew/i, merchant: "LIC", category: "utilities" },
+  { pattern: /axis\s*max\s*life/i, merchant: "Axis Max Life Insurance", category: "utilities" },
   { pattern: /nobrokerhood|nobroker\s*hood/i, merchant: "NoBrokerHood", category: "utilities" },
   { pattern: /tata\s*payments|tata\s*pay/i, merchant: "Tata Pay", category: "utilities" },
   { pattern: /bescom/i, merchant: "BESCOM", category: "utilities" },
@@ -102,6 +103,7 @@ export const MERCHANT_RULES: MerchantRule[] = [
 
   // 8. Health & Medical
   { pattern: /apollo/i, merchant: "Apollo Pharmacy", category: "healthcare" },
+  { pattern: /sehat\s*hub/i, merchant: "SehatHub Pharmacy", category: "healthcare" },
   { pattern: /1mg/i, merchant: "1mg", category: "healthcare" },
   { pattern: /pharmeasy/i, merchant: "PharmEasy", category: "healthcare" },
   { pattern: /practo/i, merchant: "Practo", category: "healthcare" },
@@ -123,6 +125,7 @@ export const MERCHANT_RULES: MerchantRule[] = [
 
   // 11. Rent
   { pattern: /nobroker/i, merchant: "NoBroker", category: "rent" },
+  { pattern: /elv\s*marvel\s*owner/i, merchant: "Rent (ELV Marvel Owner)", category: "rent" },
 
   // 12. Credit Card Bill
   { pattern: /cred/i, merchant: "CRED", category: "cc_bill" },
@@ -134,10 +137,12 @@ export const MERCHANT_RULES: MerchantRule[] = [
  * Matches against MERCHANT_RULES; if unmapped, keeps raw merchant name and sets category to 'others'.
  */
 export function resolveMerchant(rawMerchant: string | null): ResolvedMerchant {
-  const name = rawMerchant?.trim();
-  if (!name) {
+  const raw = rawMerchant?.trim();
+  if (!raw) {
     return { merchant: "Unknown", category: "others" };
   }
+
+  const name = raw.replace(/^upi[-:]\s*/i, "").trim() || raw;
 
   for (const rule of MERCHANT_RULES) {
     if (rule.pattern.test(name)) {

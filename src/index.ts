@@ -81,6 +81,7 @@ app.post("/capture", async (c) => {
   const result = await captureTransaction(c.env.DB, {
     sender: body.sender.trim(),
     message: body.message.trim(),
+    channel: "SMS",
     source: typeof body.source === "string" ? body.source.trim() : undefined,
     receivedAt: typeof body.receivedAt === "string" ? body.receivedAt.trim() : undefined,
   });
@@ -164,12 +165,8 @@ app.post("/capture/email", async (c) => {
     return c.json({ success: true, action: "ignored", reason: "WEBHOOK_VERIFICATION_OR_EMPTY" }, 200);
   }
 
-  // Temporary dry-run inspection mode: log cleaned plain-text payload without writing to DB
-  console.log("[EMAIL_CAPTURE_DRYRUN]", JSON.stringify(capturePayload));
-  return c.json({ success: true, dryRun: true, extracted: capturePayload }, 200);
-
-  // const result = await captureTransaction(c.env.DB, capturePayload);
-  // return c.json(result.data, result.status);
+  const result = await captureTransaction(c.env.DB, capturePayload);
+  return c.json(result.data, result.status);
 });
 
 // 6. Health Check (Public)
