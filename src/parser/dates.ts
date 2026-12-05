@@ -81,13 +81,13 @@ export function parseTransactionDate(
     return `${y}-${m}-${d} ${String(hour).padStart(2, "0")}:${mm}:${ss}`;
   }
 
-  // 3. Format: DD-Mon-YY or DD Mon, YYYY [at HH:MM:SS] (e.g. 04-Oct-26 or 15 Oct, 2026 at 21:41:13)
+  // 3. Format: DD-Mon-YY, DD Mon, YYYY [at HH:MM:SS], or DD-Mon-YYYY. Time: HH:MM:SS
   const monMap: Record<string, string> = {
     jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06",
     jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12",
   };
   const monDate = trimmed.match(
-    /^(\d{2})[-/ ]([A-Za-z]{3})[-/ ,]+(\d{2,4})(?:\s+(?:at\s+)?(\d{2}):(\d{2}):(\d{2}))?$/i
+    /^(\d{2})[-/ ]([A-Za-z]{3})[-/ ,]+(\d{2,4})(?:\.?\s+(?:at\s+|Time:\s*)?(\d{2}):(\d{2}):(\d{2}))?$/i
   );
   if (monDate) {
     const [, d, monStr, rawY, hh, mm, ss] = monDate;

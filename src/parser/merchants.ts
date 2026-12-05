@@ -130,6 +130,9 @@ export const MERCHANT_RULES: MerchantRule[] = [
   // 12. Credit Card Bill
   { pattern: /cred/i, merchant: "CRED", category: "cc_bill" },
   { pattern: /cheq/i, merchant: "Cheq", category: "cc_bill" },
+
+  // 13. Education
+  { pattern: /coursera/i, merchant: "Coursera", category: "education" },
 ];
 
 /**

@@ -87,6 +87,12 @@ export const EMAIL_REGISTRY: BankTemplateGroup[] = [
         method: "CARD",
         regex: /Rs\.?\s*(?<amount>[\d,.]+)\s+spent\s+on\s+your\s+SBI\s+Credit\s+Card\s+ending\s+(?<last4>\d{4})\s+at\s+(?<merchant>[^.\r\n]+?)\s+on\s+(?<date>\d{2}\/\d{2}\/\d{2,4})/i,
       },
+      {
+        name: "SBI Credit Card E-Mandate Email Alert",
+        type: "DEBIT",
+        method: "CARD",
+        regex: /Recurring\s+E-mandate[\s\S]*?SBI\s+Credit\s+Card\s+(?:[xX*]+\s*)?ending\s+with\s+(?<last4>\d{4})[\s\S]*?Amount:\s*(?:Rs\.?|INR)\s*(?<amount>[\d,.]+)[\s\S]*?Merchant:\s*(?<merchant>[^\r\n]+)[\s\S]*?Date:\s*(?<date>\d{2}-[A-Za-z]{3}-\d{4}\s*\n*\s*Time:\s*\d{2}:\d{2}:\d{2})/i,
+      },
     ],
   },
 

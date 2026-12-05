@@ -108,6 +108,12 @@ export const SMS_REGISTRY: BankTemplateGroup[] = [
         method: "CARD",
         regex: /^Rs\.(?<amount>[\d,.]+)\s+spent\s+on\s+your\s+SBI\s+Credit\s+Card\s+ending\s+(?<last4>\d{4})\s+at\s+(?<merchant>[^.]+?)\s+on\s+(?<date>\d{2}\/\d{2}\/\d{2})/i,
       },
+      {
+        name: "SBI Credit Card E-Mandate",
+        type: "DEBIT",
+        method: "CARD",
+        regex: /^Transaction\s+Successful!\s*Rs\.?\s*(?<amount>[\d,.]+)\s+has\s+been\s+debited\s+to\s+your\s+SBI\s+Credit\s+Card\s+[xX*]+(?<last4>\d{4})\s+against\s+recurring\s+e-mandate[\s\S]*?Merchant:\s*(?<merchant>.+?)\s+(?:SiHub\s+ID|Trxn\.?\s*Ref|Date:)[\s\S]*?Date:\s*(?<date>\d{2}-[A-Za-z]{3}-\d{4}\.?\s+Time:\s*\d{2}:\d{2}:\d{2})/i,
+      },
     ],
   },
 
@@ -169,6 +175,20 @@ export const SMS_REGISTRY: BankTemplateGroup[] = [
         type: "DEBIT",
         method: "CARD",
         regex: /^Spent\s+Rs\.?\s*(?<amount>[\d,.]+)\s+from\s+A\/[cC]\s+[xX*]+(?<last4>\d{4})\s+at\s+(?<merchant>.+?)\s+on\s+(?<date>\d{2}\/\d{2}\/\d{2,4})/i,
+      },
+    ],
+  },
+
+  // INDUSIND BANK
+  {
+    bank: "INDUSIND",
+    senderMatch: /INDUS/i,
+    templates: [
+      {
+        name: "IndusInd Credit Card Spend",
+        type: "DEBIT",
+        method: "CARD",
+        regex: /^(?:INR|Rs\.?)\s*(?<amount>[\d,.]+)\s+spent\s+on\s+IndusInd\s+(?:Bank\s+)?(?:Credit\s+)?Card\s+[xX*]+(?<last4>\d{4})\s+on\s+(?<date>\d{2}-\d{2}-\d{4}\s+\d{1,2}:\d{2}:\d{2}\s*(?:am|pm))\s+at\s+(?<merchant>.+?)\.\s+Avl\s+(?:Lmt|Limit)/i,
       },
     ],
   },
