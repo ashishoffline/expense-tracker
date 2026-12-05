@@ -96,7 +96,9 @@ export function extractCaptureFromZohoEmail(
     return null;
   }
 
-  const epochMs = Number(payload.sentDateInGMT ?? payload.receivedTime);
+  // Use Zoho's receivedTime (true UTC epoch); sentDateInGMT has a -05:30 offset bug.
+  // If unavailable, leave undefined so captureTransaction falls back to current server IST time (when body has no time).
+  const epochMs = Number(payload.receivedTime);
   const receivedAt =
     Number.isFinite(epochMs) && epochMs > 0 ? new Date(epochMs).toISOString() : undefined;
 

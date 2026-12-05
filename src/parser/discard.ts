@@ -1,4 +1,4 @@
-export type DiscardReason = "OTP" | "SELF_TRANSFER";
+export type DiscardReason = "OTP" | "SELF_TRANSFER" | "CC_BILL";
 
 export interface DiscardMatch {
   reason: DiscardReason;
@@ -31,6 +31,11 @@ const DISCARD_RULES: DiscardRuleDefinition[] = [
     name: "Self UPI Transfer (Ashish)",
     reason: "SELF_TRANSFER",
     regex: /(?:(?:^Sent|^Spent)\s+Rs\.?[\s\S]*\b(?:To|at)|is\s+debited[\s\S]*?\btowards|has\s+been\s+debited[\s\S]*?\bPaid\s+to)\s+[^\r\n]*\b(?:UPI-)?ASHISH\s+(?:KUMAR\s+)?JHA\b/i,
+  },
+  {
+    name: "Credit Card Bill Payment (CRED)",
+    reason: "CC_BILL",
+    regex: /(?:(?:^Sent|^Spent)\s+Rs\.?[\s\S]*\b(?:To|at)|is\s+debited[\s\S]*?\btowards|has\s+been\s+debited[\s\S]*?\bPaid\s+to)\s+[^\r\n]*\bCRED\s*Club\b/i,
   },
 ];
 
