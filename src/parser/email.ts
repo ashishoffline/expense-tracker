@@ -59,6 +59,12 @@ export const EMAIL_REGISTRY: BankTemplateGroup[] = [
         method: "NETBANKING",
         regex: /Rs\.?\s*(?<amount>[\d,.]+)\s+has\s+been\s+deducted\s+from\s+your\s+HDFC\s+Bank\s+account\s+ending\s+in\s+[xX*]+(?<last4>\d{4})\s+for\s+a\s+transfer\s+to\s+payee\s+(?<merchant>ELV\s+Marvel\s+Owner)\s+via\s+(?:NEFT|IMPS|RTGS)/i,
       },
+      {
+        name: "HDFC NetBanking Email Alert",
+        type: "DEBIT",
+        method: "NETBANKING",
+        regex: /HDFC\s+Bank\s+NetBanking[\s\S]*?Amount:\s*(?:Rs\.?|INR)\s*(?<amount>[\d,.]+)[\s\S]*?From\s+Account:\s*[xX*]+(?<last4>\d{4})[\s\S]*?Paid\s+To:\s*(?<merchant>[^\r\n]+)/i,
+      },
     ],
   },
 
