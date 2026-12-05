@@ -42,7 +42,7 @@ const DISCARD_RULES: DiscardRuleDefinition[] = [
     name: "Credit Card Bill Payment",
     reason: "CC_BILL",
     channels: ["SMS", "EMAIL"],
-    regex: /(?:(?:^Sent|^Spent)\s+Rs\.?[\s\S]*\b(?:To|at)|is\s+debited[\s\S]*?\btowards|has\s+been\s+debited[\s\S]*?\bPaid\s+to|Paid\s+To:)\s+[^\r\n]*(?:\bCRED\s*Club|\bRAZPCREDCLUB|\bSBI\s*CARDS?|\b(?:HDFC|ICICI|AXIS|HSBC|INDUSIND|IDFC(?:\s+FIRST)?|BOB)\s+(?:BANK\s+)?CREDIT\s+CARDS?)\b/i,
+    regex: /(?:(?:^Sent|^Spent)\s+Rs\.?[\s\S]*\b(?:To|at)|is\s+debited[\s\S]*?\btowards|has\s+been\s+debited[\s\S]*?\bPaid\s+to|Paid\s+To:)\s+[^\r\n]*(?:\bCRED\s*Club|\bRAZPCREDCLUB|\b(?:BILLDK|RAZP)?(?:HDFC|SBI|ICICI|AXIS|HSBC|INDUSIND|IDFC(?:\s+FIRST)?|BOB)\s*(?:BANK\s*)?(?:CREDIT\s*)?CARDS?)\b/i,
   },
 ];
 
