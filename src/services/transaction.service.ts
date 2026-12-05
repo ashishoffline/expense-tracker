@@ -57,8 +57,8 @@ export async function captureTransaction(
 ): Promise<ServiceResult> {
   const { sender, message, source, receivedAt, channel } = payload;
 
-  // 1. High-Confidence Universal Discard Gate (OTPs & Self-Transfers)
-  const discard = matchDiscardRule(message);
+  // 1. High-Confidence Universal Discard Gate (OTPs, Self-Transfers, CC Bill Payments)
+  const discard = matchDiscardRule(message, channel);
   if (discard) {
     return {
       status: 200,
