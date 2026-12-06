@@ -14,8 +14,8 @@ export interface ResolvedMerchant {
  * To add a new merchant: simply add { pattern: /keyword|vpa/i, merchant: "Name", category: "slug" }.
  */
 export const MERCHANT_RULES: MerchantRule[] = [
-  // Family Transfers (Normalized name; manual exclude when pocket allowance)
-  { pattern: /\bprerna\s+thakur\b/i, merchant: "Prerna Thakur", category: "others" },
+  // Pocket Money / Personal Allowance
+  { pattern: /\bprerna\s+thakur\b/i, merchant: "Prerna Thakur", category: "pocket_money" },
 
   // 1. Food & Dining
   { pattern: /swiggy/i, merchant: "Swiggy", category: "dining" },
@@ -48,6 +48,7 @@ export const MERCHANT_RULES: MerchantRule[] = [
   { pattern: /natures\s*basket/i, merchant: "Nature's Basket", category: "groceries" },
   { pattern: /country\s*delight/i, merchant: "Country Delight", category: "groceries" },
   { pattern: /carry\s*mart/i, merchant: "Carry Mart", category: "groceries" },
+  { pattern: /first\s*club/i, merchant: "FirstClub", category: "groceries" },
 
   // 3. Clothing & Fashion
   { pattern: /lifestyle\s*internation|max\s*fashion|lifestyle/i, merchant: "Lifestyle / Max", category: "clothing" },
@@ -91,7 +92,9 @@ export const MERCHANT_RULES: MerchantRule[] = [
   { pattern: /uber/i, merchant: "Uber", category: "travel" },
   { pattern: /ola|\bani\s*tech\b/i, merchant: "Ola", category: "travel" },
   { pattern: /rapido/i, merchant: "Rapido", category: "travel" },
-  { pattern: /irctc/i, merchant: "IRCTC", category: "travel" },
+  { pattern: /irctc|indian\s*railways?(?:\s*catering|\s*service)?/i, merchant: "IRCTC", category: "travel" },
+  { pattern: /\byatra\b/i, merchant: "Yatra", category: "travel" },
+  { pattern: /92g2@ybl|\bsuresh\s+kumar\s+yadav\b/i, merchant: "Suresh Kumar Yadav", category: "travel" },
   { pattern: /indigo/i, merchant: "IndiGo", category: "travel" },
   { pattern: /air\s*india/i, merchant: "Air India", category: "travel" },
   { pattern: /makemytrip/i, merchant: "MakeMyTrip", category: "travel" },
@@ -145,7 +148,10 @@ export function resolveMerchant(rawMerchant: string | null): ResolvedMerchant {
     return { merchant: "Unknown", category: "others" };
   }
 
-  const name = raw.replace(/^upi[-:]\s*/i, "").trim() || raw;
+  const strippedUpi = raw.replace(/^upi[-:]\s*/i, "").trim() || raw;
+  // When a bank alert masks a UPI VPA (e.g. "*************92g2@ybl (SURESH KUMAR YADAV)"), keep only the payee name.
+  const maskedUpiMatch = strippedUpi.match(/^[*xX]{2,}[^\s@]*@[^\s(]+\s*\(([^)]+)\)$/);
+  const name = maskedUpiMatch?.[1]?.trim() || strippedUpi;
 
   for (const rule of MERCHANT_RULES) {
     if (rule.pattern.test(name)) {
