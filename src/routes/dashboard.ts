@@ -12,6 +12,8 @@ const MONTH_NAMES = [
   "July", "August", "September", "October", "November", "December"
 ];
 
+const FAVICON_LINK = `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E💳%3C/text%3E%3C/svg%3E">`;
+
 export async function renderDashboardHtml(c: Context<{ Bindings: Env }>): Promise<Response> {
   const now = new Date();
   const selectedYear = c.req.query("year") || now.getFullYear().toString();
@@ -135,6 +137,7 @@ export async function renderDashboardHtml(c: Context<{ Bindings: Env }>): Promis
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Expense Tracker</title>
+  ${FAVICON_LINK}
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -314,6 +317,7 @@ export function renderAccessDeniedHtml(): string {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Access Denied - Expense Tracker</title>
+  ${FAVICON_LINK}
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex items-center justify-center p-4">
