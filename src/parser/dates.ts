@@ -1,3 +1,9 @@
+const IST_OFFSET_MS = 330 * 60 * 1000;
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
 /**
  * Converts any date representation (ISO with timezone, UTC, local string, or Date object)
  * into standard Indian Standard Time (IST, UTC+05:30) format: "YYYY-MM-DD HH:MM:SS".
@@ -17,24 +23,13 @@ export function toISTString(input?: string | Date | null): string {
 
   const d = typeof input === "string" ? new Date(input) : input;
   const validDate = isNaN(d.getTime()) ? new Date() : d;
+  // IST has no daylight saving time, so adding +05:30 via UTC getters avoids per-request Intl instantiation.
+  const ist = new Date(validDate.getTime() + IST_OFFSET_MS);
 
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  }).formatToParts(validDate);
-
-  const p: Record<string, string> = {};
-  for (const part of parts) {
-    p[part.type] = part.value;
-  }
-  const hour = p.hour === "24" ? "00" : p.hour;
-  return `${p.year}-${p.month}-${p.day} ${hour}:${p.minute}:${p.second}`;
+  return (
+    `${ist.getUTCFullYear()}-${pad2(ist.getUTCMonth() + 1)}-${pad2(ist.getUTCDate())} ` +
+    `${pad2(ist.getUTCHours())}:${pad2(ist.getUTCMinutes())}:${pad2(ist.getUTCSeconds())}`
+  );
 }
 
 /**
