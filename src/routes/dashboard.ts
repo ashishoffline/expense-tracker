@@ -1,16 +1,138 @@
 import type { Context } from "hono";
 import type { Env } from "../types";
 import {
-  getTransactionSummary,
-  getTransactionsGroupedBy,
   getTransactions,
   getAllCategories,
+  type TransactionDetail,
 } from "../services/transaction.service";
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December"
 ];
+
+const MONTH_SHORT = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+];
+
+const INR_FORMATTER = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  maximumFractionDigits: 2,
+});
+
+function formatINR(amt: number): string {
+  return INR_FORMATTER.format(amt);
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function formatCompactDate(rawDate: string | null): string {
+  if (!rawDate) return "-";
+  const match = rawDate.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2})/);
+  if (!match) return rawDate.substring(0, 16);
+  const mon = MONTH_SHORT[parseInt(match[2], 10) - 1] || match[2];
+  return `${match[3]} ${mon} · ${match[4]}`;
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+function aggregateMonthlyStats(transactions: TransactionDetail[]) {
+  let totalDebit = 0;
+  let totalCredit = 0;
+  const categoryMap = new Map<
+    string,
+    { name: string; icon: string; count: number; totalAmount: number; txns: TransactionDetail[] }
+  >();
+  const merchantMap = new Map<
+    string,
+    { name: string; count: number; totalAmount: number; txns: TransactionDetail[] }
+  >();
+
+  for (const t of transactions) {
+    const amt = t.amount ?? 0;
+    if (t.type === "CREDIT") {
+      totalCredit += amt;
+      continue;
+    }
+    if (t.type !== "DEBIT") continue;
+
+    totalDebit += amt;
+
+    const catEntry = categoryMap.get(t.category);
+    if (catEntry) {
+      catEntry.count += 1;
+      catEntry.totalAmount += amt;
+      catEntry.txns.push(t);
+    } else {
+      categoryMap.set(t.category, {
+        name: t.categoryName,
+        icon: t.categoryIcon || "📦",
+        count: 1,
+        totalAmount: amt,
+        txns: [t],
+      });
+    }
+
+    const merchantEntry = merchantMap.get(t.merchant);
+    if (merchantEntry) {
+      merchantEntry.count += 1;
+      merchantEntry.totalAmount += amt;
+      merchantEntry.txns.push(t);
+    } else {
+      merchantMap.set(t.merchant, { name: t.merchant, count: 1, totalAmount: amt, txns: [t] });
+    }
+  }
+
+  const categories = Array.from(categoryMap.values())
+    .map((cat) => ({ ...cat, totalAmount: round2(cat.totalAmount) }))
+    .sort((a, b) => b.totalAmount - a.totalAmount);
+
+  const merchants = Array.from(merchantMap.values())
+    .map((m) => ({ ...m, totalAmount: round2(m.totalAmount) }))
+    .sort((a, b) => b.totalAmount - a.totalAmount);
+
+  return {
+    kpi: {
+      totalCount: transactions.length,
+      totalDebit: round2(totalDebit),
+      totalCredit: round2(totalCredit),
+    },
+    categories,
+    merchants,
+  };
+}
+
+function renderDrillDownRows(txns: TransactionDetail[], showMerchant: boolean): string {
+  if (txns.length === 0) {
+    return `<p class="text-xs text-slate-500 py-1">No transactions.</p>`;
+  }
+  return txns
+    .map((t) =>
+      showMerchant
+        ? `<div class="flex items-center justify-between gap-3 py-1 text-xs">
+            <div class="min-w-0">
+              <div class="text-slate-200 truncate">${escapeHtml(t.merchant)}</div>
+              <div class="text-[11px] text-slate-500 font-mono">${formatCompactDate(t.transactionDate)}</div>
+            </div>
+            <span class="font-medium text-slate-200 whitespace-nowrap">${formatINR(t.amount || 0)}</span>
+          </div>`
+        : `<div class="flex items-center justify-between gap-3 py-1 text-xs">
+            <span class="text-slate-400 font-mono whitespace-nowrap">${formatCompactDate(t.transactionDate)}</span>
+            <span class="font-medium text-slate-200 whitespace-nowrap">${formatINR(t.amount || 0)}</span>
+          </div>`
+    )
+    .join("");
+}
 
 const FAVICON_LINK = `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E💳%3C/text%3E%3C/svg%3E">`;
 
@@ -22,23 +144,13 @@ export async function renderDashboardHtml(c: Context<{ Bindings: Env }>): Promis
   const apiKey = c.req.query("apiKey") || "";
 
   try {
-    // Fetch KPI stats, category breakdown, top merchants, transaction feed, and categories in parallel
-    const [kpi, categories, merchants, transactions, allCategories] = await Promise.all([
-      getTransactionSummary(c.env.DB, monthPrefix),
-      getTransactionsGroupedBy(c.env.DB, monthPrefix, "category"),
-      getTransactionsGroupedBy(c.env.DB, monthPrefix, "merchant"),
+    // Fetch monthly transactions and categories in 2 D1 queries; compute KPIs and rollups in memory
+    const [transactions, allCategories] = await Promise.all([
       getTransactions(c.env.DB, monthPrefix),
       getAllCategories(c.env.DB),
     ]);
 
-    // Helper formatter for INR
-    const formatINR = (amt: number) => {
-      return new Intl.NumberFormat("en-IN", {
-        style: "currency",
-        currency: "INR",
-        maximumFractionDigits: 2,
-      }).format(amt);
-    };
+    const { kpi, categories, merchants } = aggregateMonthlyStats(transactions);
 
     const monthOptions = MONTH_NAMES.map((name, i) => {
       const val = (i + 1).toString().padStart(2, "0");
@@ -57,20 +169,30 @@ export async function renderDashboardHtml(c: Context<{ Bindings: Env }>): Promis
       ? `<p class="text-sm text-slate-400 py-4">No category spending recorded for this month.</p>`
       : categories.map((cat) => {
         const pct = Math.min(100, Math.round((cat.totalAmount / (kpi.totalDebit || 1)) * 100));
+
         return `
-            <div class="py-2.5 border-b border-slate-800 last:border-0">
-              <div class="flex items-center justify-between text-sm mb-1">
-                <span class="flex items-center gap-2 text-slate-200">
-                  <span class="text-base">${cat.icon || "📦"}</span>
-                  <span class="font-medium">${cat.name}</span>
-                  <span class="text-xs text-slate-500">(${cat.count})</span>
-                </span>
-                <span class="font-semibold text-slate-100">${formatINR(cat.totalAmount)}</span>
+            <details class="group py-2.5 border-b border-slate-800 last:border-0">
+              <summary class="cursor-pointer select-none list-none">
+                <div class="flex items-center justify-between text-sm mb-1.5">
+                  <span class="flex items-center gap-2 text-slate-200">
+                    <span class="row-chevron inline-block text-[10px] text-slate-500 transition-transform duration-150">▶</span>
+                    <span class="text-base">${cat.icon || "📦"}</span>
+                    <span class="font-medium">${escapeHtml(cat.name)}</span>
+                    <span class="text-xs text-slate-500">(${cat.count})</span>
+                  </span>
+                  <span class="flex items-center gap-2">
+                    <span class="text-xs text-slate-400">${pct}%</span>
+                    <span class="font-semibold text-slate-100">${formatINR(cat.totalAmount)}</span>
+                  </span>
+                </div>
+                <div class="w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                  <div class="bg-indigo-500 h-1.5 rounded-full" style="width: ${pct}%"></div>
+                </div>
+              </summary>
+              <div class="mt-2.5 ml-4 pl-3 border-l border-slate-800 divide-y divide-slate-800/60">
+                ${renderDrillDownRows(cat.txns, true)}
               </div>
-              <div class="w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
-                <div class="bg-indigo-500 h-1.5 rounded-full" style="width: ${pct}%"></div>
-              </div>
-            </div>
+            </details>
           `;
       }).join("");
 
@@ -78,13 +200,19 @@ export async function renderDashboardHtml(c: Context<{ Bindings: Env }>): Promis
       ? `<p class="text-sm text-slate-400 py-4">No merchant transactions for this month.</p>`
       : merchants.map((m) => {
         return `
-            <div class="flex items-center justify-between py-2 border-b border-slate-800 last:border-0 text-sm">
-              <div class="flex items-center gap-2">
-                <span class="font-medium text-slate-200">${m.name}</span>
-                <span class="text-xs text-slate-500">(${m.count})</span>
+            <details class="group py-2 border-b border-slate-800 last:border-0">
+              <summary class="cursor-pointer select-none list-none flex items-center justify-between gap-3 text-sm">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="row-chevron inline-block text-[10px] text-slate-500 transition-transform duration-150">▶</span>
+                  <span class="font-medium text-slate-200 truncate">${escapeHtml(m.name)}</span>
+                  <span class="text-xs text-slate-500 whitespace-nowrap">(${m.count})</span>
+                </div>
+                <span class="font-semibold text-slate-100 whitespace-nowrap">${formatINR(m.totalAmount)}</span>
+              </summary>
+              <div class="mt-2 ml-4 pl-3 border-l border-slate-800 divide-y divide-slate-800/60">
+                ${renderDrillDownRows(m.txns, false)}
               </div>
-              <span class="font-semibold text-slate-100">${formatINR(m.totalAmount)}</span>
-            </div>
+            </details>
           `;
       }).join("");
 
@@ -141,6 +269,9 @@ export async function renderDashboardHtml(c: Context<{ Bindings: Env }>): Promis
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    details > summary::-webkit-details-marker { display: none; }
+    details[open] .row-chevron { transform: rotate(90deg); }
+    .custom-scroll { scrollbar-width: thin; scrollbar-color: #334155 transparent; }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen">
@@ -197,21 +328,21 @@ export async function renderDashboardHtml(c: Context<{ Bindings: Env }>): Promis
     <!-- Category & Merchant Breakdowns -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <!-- Category Breakdown -->
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 flex flex-col">
         <h2 class="text-base font-semibold text-white mb-3 flex items-center justify-between">
           <span>Spend by Category</span>
           <span class="text-xs text-slate-500 font-normal">${categories.length} categories</span>
         </h2>
-        <div>${categoryRowsHtml}</div>
+        <div class="h-96 overflow-y-auto pr-2 custom-scroll">${categoryRowsHtml}</div>
       </div>
 
       <!-- Merchant Breakdown -->
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 flex flex-col">
         <h2 class="text-base font-semibold text-white mb-3 flex items-center justify-between">
-          <span>Top Merchants</span>
-          <span class="text-xs text-slate-500 font-normal">Top 10 payees</span>
+          <span>Spend by Merchant</span>
+          <span class="text-xs text-slate-500 font-normal">${merchants.length} payees</span>
         </h2>
-        <div>${merchantRowsHtml}</div>
+        <div class="h-96 overflow-y-auto pr-2 custom-scroll">${merchantRowsHtml}</div>
       </div>
     </div>
 

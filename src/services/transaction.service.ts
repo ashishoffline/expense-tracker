@@ -419,8 +419,7 @@ export async function getTransactionsGroupedBy(
         FROM transactions t
         WHERE t.transaction_date LIKE ? || '%' AND t.type = 'DEBIT' AND t.exclude = 0
         GROUP BY grouping_key
-        ORDER BY total_amount DESC
-        LIMIT 10`
+        ORDER BY total_amount DESC`
       )
       .bind(monthPrefix)
       .all<{
