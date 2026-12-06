@@ -42,6 +42,12 @@ export const EMAIL_REGISTRY: BankTemplateGroup[] = [
         regex: /Rs\.?\s*(?<amount>[\d,.]+)\s+has\s+been\s+debited\s+from\s+your\s+HDFC\s+Bank\s+Credit\s+Card\s+ending\s+(?<last4>\d{4})\s+towards\s+(?<merchant>.+?)\s+on\s+(?<date>\d{2}\s+[A-Za-z]{3},?\s+\d{4}\s+at\s+\d{2}:\d{2}:\d{2})/i,
       },
       {
+        name: "HDFC Credit Card Usage Email Alert",
+        type: "DEBIT",
+        method: "CARD",
+        regex: /HDFC\s+Bank\s+Credit\s+Card\s+ending\s+(?:in\s+)?(?<last4>\d{4})\s*\.?\s*You\s+made\s+a\s+transaction\s+of\s+(?:Rs\.?|INR)\s*(?<amount>[\d,.]+)\s+at\s+(?<merchant>.+?)\s+on\s+(?<date>\d{2}[-/]\d{2}[-/]\d{2,4}(?:,?\s+\d{2}:\d{2}:\d{2})?)/i,
+      },
+      {
         name: "HDFC RuPay UPI Email Alert",
         type: "DEBIT",
         method: "UPI",
