@@ -81,14 +81,16 @@ export async function captureTransaction(
 
   try {
     if (parsed) {
-      const accountId = await lookupAccountId(db, parsed.last4);
-
       const insertResult = await db.prepare(
         `INSERT INTO transactions (
           id, source_user, sender, raw_message, transaction_date,
           amount, type, merchant, account_id, category, method, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (
+          ?, ?, ?, ?, ?, ?, ?, ?,
+          (SELECT id FROM accounts WHERE ? IS NOT NULL AND (card_last4 = ? OR account_last4 = ?) LIMIT 1),
+          ?, ?, ?
+        )
         ON CONFLICT(id) DO NOTHING`
       )
         .bind(
@@ -100,7 +102,9 @@ export async function captureTransaction(
           parsed.amount,
           parsed.type,
           parsed.merchant,
-          accountId,
+          parsed.last4,
+          parsed.last4,
+          parsed.last4,
           parsed.category,
           parsed.method,
           nowIST
@@ -110,18 +114,7 @@ export async function captureTransaction(
       if (insertResult.meta.changes > 0) {
         return {
           status: 201,
-          data: {
-            action: "created",
-            id,
-            parsed: {
-              amount: parsed.amount,
-              type: parsed.type,
-              merchant: parsed.merchant,
-              category: parsed.category,
-              account_id: accountId,
-              transaction_date: parsed.transactionDate,
-            },
-          },
+          data: { action: "created", id },
         };
       } else {
         return { status: 200, data: { action: "duplicate", id } };
@@ -301,20 +294,6 @@ export async function reprocessTransactions(
 // QUERY & UPDATE METHODS
 // ============================================================================
 
-export interface TransactionSummary {
-  totalCount: number;
-  totalDebit: number;
-  totalCredit: number;
-}
-
-export interface GroupedSpend {
-  groupingKey: string;
-  name: string;
-  icon?: string;
-  count: number;
-  totalAmount: number;
-}
-
 export interface TransactionDetail {
   id: string;
   sourceUser: string | null;
@@ -341,141 +320,112 @@ export interface UpdateTransactionPayload {
   exclude?: boolean;
 }
 
-/**
- * Calculates high-level KPI summary for a given month (YYYY-MM), excluding marked transactions.
- */
-export async function getTransactionSummary(
-  db: D1Database,
-  monthPrefix: string
-): Promise<TransactionSummary> {
-  const result = await db
-    .prepare(
-      `SELECT 
-        COUNT(*) as total_count,
-        COALESCE(ROUND(SUM(CASE WHEN type = 'DEBIT' THEN amount ELSE 0 END), 2), 0) as total_debit,
-        COALESCE(ROUND(SUM(CASE WHEN type = 'CREDIT' THEN amount ELSE 0 END), 2), 0) as total_credit
-      FROM transactions 
-      WHERE transaction_date LIKE ? || '%' AND exclude = 0`
-    )
-    .bind(monthPrefix)
-    .first<{ total_count: number; total_debit: number; total_credit: number }>();
+export interface CategoryBreakdown {
+  name: string;
+  icon: string;
+  count: number;
+  totalAmount: number;
+  txns: TransactionDetail[];
+}
+
+export interface MerchantBreakdown {
+  name: string;
+  count: number;
+  totalAmount: number;
+  txns: TransactionDetail[];
+}
+
+export interface MonthlyDashboardData {
+  transactions: TransactionDetail[];
+  allCategories: CategoryItem[];
+  kpi: {
+    totalCount: number;
+    totalDebit: number;
+    totalCredit: number;
+  };
+  categories: CategoryBreakdown[];
+  merchants: MerchantBreakdown[];
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+function getMonthDateRange(year: number, month: number): { start: string; end: string } {
+  const start = `${year}-${String(month).padStart(2, "0")}-01`;
+  const nextYear = month === 12 ? year + 1 : year;
+  const nextMonth = month === 12 ? 1 : month + 1;
+  const end = `${nextYear}-${String(nextMonth).padStart(2, "0")}-01`;
+  return { start, end };
+}
+
+function aggregateMonthlyStats(transactions: TransactionDetail[]) {
+  let totalDebit = 0;
+  let totalCredit = 0;
+  const categoryMap = new Map<string, CategoryBreakdown>();
+  const merchantMap = new Map<string, MerchantBreakdown>();
+
+  for (const t of transactions) {
+    const amt = t.amount ?? 0;
+    if (t.type === "CREDIT") {
+      totalCredit += amt;
+      continue;
+    }
+    if (t.type !== "DEBIT") continue;
+
+    totalDebit += amt;
+
+    const catEntry = categoryMap.get(t.category);
+    if (catEntry) {
+      catEntry.count += 1;
+      catEntry.totalAmount += amt;
+      catEntry.txns.push(t);
+    } else {
+      categoryMap.set(t.category, {
+        name: t.categoryName,
+        icon: t.categoryIcon || "📦",
+        count: 1,
+        totalAmount: amt,
+        txns: [t],
+      });
+    }
+
+    const merchantEntry = merchantMap.get(t.merchant);
+    if (merchantEntry) {
+      merchantEntry.count += 1;
+      merchantEntry.totalAmount += amt;
+      merchantEntry.txns.push(t);
+    } else {
+      merchantMap.set(t.merchant, { name: t.merchant, count: 1, totalAmount: amt, txns: [t] });
+    }
+  }
+
+  const categories = Array.from(categoryMap.values())
+    .map((cat) => ({ ...cat, totalAmount: round2(cat.totalAmount) }))
+    .sort((a, b) => b.totalAmount - a.totalAmount);
+
+  const merchants = Array.from(merchantMap.values())
+    .map((m) => ({ ...m, totalAmount: round2(m.totalAmount) }))
+    .sort((a, b) => b.totalAmount - a.totalAmount);
 
   return {
-    totalCount: result?.total_count ?? 0,
-    totalDebit: result?.total_debit ?? 0,
-    totalCredit: result?.total_credit ?? 0,
+    kpi: {
+      totalCount: transactions.length,
+      totalDebit: round2(totalDebit),
+      totalCredit: round2(totalCredit),
+    },
+    categories,
+    merchants,
   };
 }
 
 /**
- * Returns expenses grouped by category, merchant, or card for a given month (YYYY-MM), excluding marked transactions.
- */
-export async function getTransactionsGroupedBy(
-  db: D1Database,
-  monthPrefix: string,
-  groupBy: "category" | "merchant" | "card"
-): Promise<GroupedSpend[]> {
-  if (groupBy === "category") {
-    const { results } = await db
-      .prepare(
-        `SELECT 
-          t.category as grouping_key,
-          COALESCE(c.name, t.category) as name,
-          COALESCE(c.icon, '📦') as icon,
-          COUNT(*) as count,
-          COALESCE(ROUND(SUM(t.amount), 2), 0) as total_amount
-        FROM transactions t
-        LEFT JOIN categories c ON t.category = c.id
-        WHERE t.transaction_date LIKE ? || '%' AND t.type = 'DEBIT' AND t.exclude = 0
-        GROUP BY t.category
-        ORDER BY total_amount DESC`
-      )
-      .bind(monthPrefix)
-      .all<{
-        grouping_key: string;
-        name: string;
-        icon: string;
-        count: number;
-        total_amount: number;
-      }>();
-
-    return results.map((r) => ({
-      groupingKey: r.grouping_key,
-      name: r.name,
-      icon: r.icon,
-      count: r.count,
-      totalAmount: r.total_amount,
-    }));
-  }
-
-  if (groupBy === "merchant") {
-    const { results } = await db
-      .prepare(
-        `SELECT 
-          COALESCE(t.merchant, t.sender) as grouping_key,
-          COALESCE(t.merchant, t.sender) as name,
-          COUNT(*) as count,
-          COALESCE(ROUND(SUM(t.amount), 2), 0) as total_amount
-        FROM transactions t
-        WHERE t.transaction_date LIKE ? || '%' AND t.type = 'DEBIT' AND t.exclude = 0
-        GROUP BY grouping_key
-        ORDER BY total_amount DESC`
-      )
-      .bind(monthPrefix)
-      .all<{
-        grouping_key: string;
-        name: string;
-        count: number;
-        total_amount: number;
-      }>();
-
-    return results.map((r) => ({
-      groupingKey: r.grouping_key,
-      name: r.name,
-      count: r.count,
-      totalAmount: r.total_amount,
-    }));
-  }
-
-  if (groupBy === "card") {
-    const { results } = await db
-      .prepare(
-        `SELECT 
-          COALESCE(a.id, 'unlinked') as grouping_key,
-          COALESCE(a.display_name, 'Other / Unlinked') as name,
-          COUNT(*) as count,
-          COALESCE(ROUND(SUM(t.amount), 2), 0) as total_amount
-        FROM transactions t
-        LEFT JOIN accounts a ON t.account_id = a.id
-        WHERE t.transaction_date LIKE ? || '%' AND t.type = 'DEBIT' AND t.exclude = 0
-        GROUP BY grouping_key
-        ORDER BY total_amount DESC`
-      )
-      .bind(monthPrefix)
-      .all<{
-        grouping_key: string;
-        name: string;
-        count: number;
-        total_amount: number;
-      }>();
-
-    return results.map((r) => ({
-      groupingKey: r.grouping_key,
-      name: r.name,
-      count: r.count,
-      totalAmount: r.total_amount,
-    }));
-  }
-
-  return [];
-}
-
-/**
- * Returns all individual non-excluded transactions for a given month (YYYY-MM).
+ * Returns all individual non-excluded transactions in [monthStart, nextMonthStart).
  */
 export async function getTransactions(
   db: D1Database,
-  monthPrefix: string
+  monthStart: string,
+  nextMonthStart: string
 ): Promise<TransactionDetail[]> {
   const { results } = await db
     .prepare(
@@ -495,10 +445,10 @@ export async function getTransactions(
       FROM transactions t
       LEFT JOIN categories c ON t.category = c.id
       LEFT JOIN accounts a ON t.account_id = a.id
-      WHERE t.transaction_date LIKE ? || '%' AND t.exclude = 0
+      WHERE t.transaction_date >= ? AND t.transaction_date < ? AND t.exclude = 0
       ORDER BY t.transaction_date DESC`
     )
-    .bind(monthPrefix)
+    .bind(monthStart, nextMonthStart)
     .all<{
       id: string;
       source_user: string | null;
@@ -538,6 +488,27 @@ export async function getAllCategories(db: D1Database): Promise<CategoryItem[]> 
     .prepare(`SELECT id, name, icon FROM categories ORDER BY name ASC`)
     .all<CategoryItem>();
   return results;
+}
+
+/**
+ * Fetches monthly transactions + categories in 2 D1 queries and computes dashboard rollups.
+ */
+export async function getMonthlyDashboardData(
+  db: D1Database,
+  year: number,
+  month: number
+): Promise<MonthlyDashboardData> {
+  const { start, end } = getMonthDateRange(year, month);
+  const [transactions, allCategories] = await Promise.all([
+    getTransactions(db, start, end),
+    getAllCategories(db),
+  ]);
+
+  return {
+    transactions,
+    allCategories,
+    ...aggregateMonthlyStats(transactions),
+  };
 }
 
 /**

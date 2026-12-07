@@ -1,8 +1,7 @@
 import type { Context } from "hono";
 import type { Env } from "../types";
 import {
-  getTransactions,
-  getAllCategories,
+  getMonthlyDashboardData,
   type TransactionDetail,
 } from "../services/transaction.service";
 
@@ -16,14 +15,17 @@ const MONTH_SHORT = [
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
 ];
 
-const INR_FORMATTER = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  maximumFractionDigits: 2,
-});
+let inrFormatter: Intl.NumberFormat | null = null;
 
 function formatINR(amt: number): string {
-  return INR_FORMATTER.format(amt);
+  if (!inrFormatter) {
+    inrFormatter = new Intl.NumberFormat("en-IN", {
+      style: "currency",
+      currency: "INR",
+      maximumFractionDigits: 2,
+    });
+  }
+  return inrFormatter.format(amt);
 }
 
 function escapeHtml(value: string): string {
@@ -40,76 +42,6 @@ function formatCompactDate(rawDate: string | null): string {
   if (!match) return rawDate.substring(0, 16);
   const mon = MONTH_SHORT[parseInt(match[2], 10) - 1] || match[2];
   return `${match[3]} ${mon} · ${match[4]}`;
-}
-
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}
-
-function aggregateMonthlyStats(transactions: TransactionDetail[]) {
-  let totalDebit = 0;
-  let totalCredit = 0;
-  const categoryMap = new Map<
-    string,
-    { name: string; icon: string; count: number; totalAmount: number; txns: TransactionDetail[] }
-  >();
-  const merchantMap = new Map<
-    string,
-    { name: string; count: number; totalAmount: number; txns: TransactionDetail[] }
-  >();
-
-  for (const t of transactions) {
-    const amt = t.amount ?? 0;
-    if (t.type === "CREDIT") {
-      totalCredit += amt;
-      continue;
-    }
-    if (t.type !== "DEBIT") continue;
-
-    totalDebit += amt;
-
-    const catEntry = categoryMap.get(t.category);
-    if (catEntry) {
-      catEntry.count += 1;
-      catEntry.totalAmount += amt;
-      catEntry.txns.push(t);
-    } else {
-      categoryMap.set(t.category, {
-        name: t.categoryName,
-        icon: t.categoryIcon || "📦",
-        count: 1,
-        totalAmount: amt,
-        txns: [t],
-      });
-    }
-
-    const merchantEntry = merchantMap.get(t.merchant);
-    if (merchantEntry) {
-      merchantEntry.count += 1;
-      merchantEntry.totalAmount += amt;
-      merchantEntry.txns.push(t);
-    } else {
-      merchantMap.set(t.merchant, { name: t.merchant, count: 1, totalAmount: amt, txns: [t] });
-    }
-  }
-
-  const categories = Array.from(categoryMap.values())
-    .map((cat) => ({ ...cat, totalAmount: round2(cat.totalAmount) }))
-    .sort((a, b) => b.totalAmount - a.totalAmount);
-
-  const merchants = Array.from(merchantMap.values())
-    .map((m) => ({ ...m, totalAmount: round2(m.totalAmount) }))
-    .sort((a, b) => b.totalAmount - a.totalAmount);
-
-  return {
-    kpi: {
-      totalCount: transactions.length,
-      totalDebit: round2(totalDebit),
-      totalCredit: round2(totalCredit),
-    },
-    categories,
-    merchants,
-  };
 }
 
 function renderDrillDownRows(txns: TransactionDetail[], showMerchant: boolean): string {
@@ -138,19 +70,20 @@ const FAVICON_LINK = `<link rel="icon" type="image/svg+xml" href="data:image/svg
 
 export async function renderDashboardHtml(c: Context<{ Bindings: Env }>): Promise<Response> {
   const now = new Date();
-  const selectedYear = c.req.query("year") || now.getFullYear().toString();
-  const selectedMonth = (c.req.query("month") || (now.getMonth() + 1).toString()).padStart(2, "0");
-  const monthPrefix = `${selectedYear}-${selectedMonth}`;
+  const rawYear = parseInt(c.req.query("year") || "", 10);
+  const rawMonth = parseInt(c.req.query("month") || "", 10);
+  const yearInt = Number.isInteger(rawYear) && rawYear >= 2000 && rawYear <= 2100 ? rawYear : now.getFullYear();
+  const monthInt = Number.isInteger(rawMonth) && rawMonth >= 1 && rawMonth <= 12 ? rawMonth : now.getMonth() + 1;
+  const selectedYear = yearInt.toString();
+  const selectedMonth = String(monthInt).padStart(2, "0");
   const apiKey = c.req.query("apiKey") || "";
 
   try {
-    // Fetch monthly transactions and categories in 2 D1 queries; compute KPIs and rollups in memory
-    const [transactions, allCategories] = await Promise.all([
-      getTransactions(c.env.DB, monthPrefix),
-      getAllCategories(c.env.DB),
-    ]);
-
-    const { kpi, categories, merchants } = aggregateMonthlyStats(transactions);
+    const { transactions, allCategories, kpi, categories, merchants } = await getMonthlyDashboardData(
+      c.env.DB,
+      yearInt,
+      monthInt
+    );
 
     const monthOptions = MONTH_NAMES.map((name, i) => {
       const val = (i + 1).toString().padStart(2, "0");
@@ -216,6 +149,10 @@ export async function renderDashboardHtml(c: Context<{ Bindings: Env }>): Promis
           `;
       }).join("");
 
+    const categoryOptionsHtml = allCategories
+      .map((cat) => `<option value="${cat.id}">${cat.icon || "📦"} ${escapeHtml(cat.name)}</option>`)
+      .join("");
+
     const transactionRowsHtml = transactions.length === 0
       ? `<tr><td colspan="6" class="text-center py-8 text-slate-400">No transactions recorded for ${MONTH_NAMES[parseInt(selectedMonth, 10) - 1]} ${selectedYear}.</td></tr>`
       : transactions.map((t) => {
@@ -224,28 +161,25 @@ export async function renderDashboardHtml(c: Context<{ Bindings: Env }>): Promis
         const amtPrefix = isDebit ? "-" : "+";
         const dateStr = t.transactionDate ? t.transactionDate.replace("T", " ").substring(0, 16) : "-";
         const userBadge = t.sourceUser
-          ? `<span class="px-2 py-0.5 rounded text-xs bg-slate-800 text-slate-300 font-mono">${t.sourceUser}</span>`
+          ? `<span class="px-2 py-0.5 rounded text-xs bg-slate-800 text-slate-300 font-mono">${escapeHtml(t.sourceUser)}</span>`
           : "";
 
         return `
             <tr class="border-b border-slate-800 hover:bg-slate-800/40 transition">
               <td class="py-3 px-4 text-xs text-slate-400 whitespace-nowrap font-mono">${dateStr}</td>
               <td class="py-3 px-4 text-sm font-medium text-slate-100">
-                ${t.merchant}
-                <div class="text-xs text-slate-500">${t.sender}</div>
+                ${escapeHtml(t.merchant)}
+                <div class="text-xs text-slate-500">${escapeHtml(t.sender)}</div>
               </td>
               <td class="py-3 px-4 text-xs whitespace-nowrap">
                 <select
                   data-prev="${t.category}"
+                  onfocus="hydrateCatSelect(this)"
+                  onpointerdown="hydrateCatSelect(this)"
                   onchange="updateCategory('${t.id}', this)"
-                  class="bg-slate-800/90 hover:bg-slate-700/80 text-slate-200 text-xs rounded-full px-2.5 py-1 border border-slate-700/80 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer transition appearance-none pr-6 font-medium"
-                  style="background-image: url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2210%22%20height%3D%2210%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E'); background-repeat: no-repeat; background-position: right 0.5rem center; background-size: 0.65rem;"
+                  class="cat-select bg-slate-800/90 hover:bg-slate-700/80 text-slate-200 text-xs rounded-full px-2.5 py-1 border border-slate-700/80 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer transition appearance-none pr-6 font-medium"
                 >
-                  ${allCategories.map(cat => `
-                    <option value="${cat.id}" ${cat.id === t.category ? "selected" : ""}>
-                      ${cat.icon || "📦"} ${cat.name}
-                    </option>
-                  `).join("")}
+                  <option value="${t.category}" selected>${t.categoryIcon || "📦"} ${escapeHtml(t.categoryName)}</option>
                 </select>
               </td>
               <td class="py-3 px-4 text-xs text-slate-400 whitespace-nowrap">
@@ -272,6 +206,12 @@ export async function renderDashboardHtml(c: Context<{ Bindings: Env }>): Promis
     details > summary::-webkit-details-marker { display: none; }
     details[open] .row-chevron { transform: rotate(90deg); }
     .custom-scroll { scrollbar-width: thin; scrollbar-color: #334155 transparent; }
+    .cat-select {
+      background-image: url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2210%22%20height%3D%2210%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E");
+      background-repeat: no-repeat;
+      background-position: right 0.5rem center;
+      background-size: 0.65rem;
+    }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen">
@@ -305,23 +245,17 @@ export async function renderDashboardHtml(c: Context<{ Bindings: Env }>): Promis
 
   <main class="max-w-6xl mx-auto px-4 py-6 space-y-6">
     <!-- KPI Summary Cards -->
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider mb-1">Total Spent (Debits)</div>
-        <div class="text-2xl font-bold text-white">${formatINR(kpi.totalDebit)}</div>
-        <div class="text-xs text-slate-500 mt-2">${kpi.totalCount} transactions recorded</div>
+    <div class="grid grid-cols-12 gap-3 sm:gap-4">
+      <div class="col-span-7 sm:col-span-8 bg-slate-900 border border-slate-800 rounded-xl p-3.5 sm:p-5">
+        <div class="text-[11px] sm:text-xs font-medium text-slate-400 uppercase tracking-wider mb-1">Total Spent</div>
+        <div class="text-lg sm:text-2xl font-bold text-white truncate">${formatINR(kpi.totalDebit)}</div>
+        <div class="text-[11px] sm:text-xs text-slate-500 mt-1 sm:mt-2">${kpi.totalCount} txns recorded</div>
       </div>
 
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider mb-1">Total Received (Credits)</div>
-        <div class="text-2xl font-bold text-emerald-400">${formatINR(kpi.totalCredit)}</div>
-        <div class="text-xs text-slate-500 mt-2">Refunds & Cashback</div>
-      </div>
-
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider mb-1">Active Month</div>
-        <div class="text-2xl font-bold text-indigo-400">${MONTH_NAMES[parseInt(selectedMonth, 10) - 1]} ${selectedYear}</div>
-        <div class="text-xs text-slate-500 mt-2">Instant edge calculation via D1</div>
+      <div class="col-span-5 sm:col-span-4 bg-slate-900 border border-slate-800 rounded-xl p-3.5 sm:p-5">
+        <div class="text-[11px] sm:text-xs font-medium text-slate-400 uppercase tracking-wider mb-1">Credits</div>
+        <div class="text-base sm:text-2xl font-bold text-emerald-400 truncate">${formatINR(kpi.totalCredit)}</div>
+        <div class="text-[11px] sm:text-xs text-slate-500 mt-1 sm:mt-2">Refunds</div>
       </div>
     </div>
 
@@ -382,13 +316,27 @@ export async function renderDashboardHtml(c: Context<{ Bindings: Env }>): Promis
     </div>
   </main>
 
+  <template id="catOptions">${categoryOptionsHtml}</template>
   <script>
+    function hydrateCatSelect(el) {
+      if (el.dataset.hydrated) return;
+      const val = el.value;
+      el.innerHTML = document.getElementById('catOptions').innerHTML;
+      el.value = val;
+      el.dataset.hydrated = '1';
+    }
+
     function filterTable() {
       const q = document.getElementById('searchInput').value.toLowerCase();
       const rows = document.querySelectorAll('#txnTable tbody tr');
       rows.forEach(r => {
-        const text = r.innerText.toLowerCase();
-        r.style.display = text.includes(q) ? '' : 'none';
+        const sel = r.querySelector('select');
+        const catText = sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text : '';
+        const cells = r.cells;
+        const rowText = cells.length >= 2
+          ? (cells[0].innerText + ' ' + cells[1].innerText + ' ' + catText + ' ' + (cells[3]?.innerText || '')).toLowerCase()
+          : r.innerText.toLowerCase();
+        r.style.display = rowText.includes(q) ? '' : 'none';
       });
     }
 

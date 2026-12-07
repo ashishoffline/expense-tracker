@@ -81,11 +81,10 @@ export function parseTransaction(
   // STEP 1: Sender-Keyed Template Matching
   const group = registry.find((g) => g.senderMatch.test(cleanSender));
   if (group) {
-    const matched = matchTemplates(group.templates, cleanMsg, fallbackDate);
-    if (matched) return matched;
+    return matchTemplates(group.templates, cleanMsg, fallbackDate);
   }
 
-  // STEP 2: Fallback Generic Matcher (if sender didn't match a specific bank group)
+  // STEP 2: Fallback Generic Matcher (only if sender didn't match any bank group)
   for (const candidateGroup of registry) {
     const matched = matchTemplates(candidateGroup.templates, cleanMsg, fallbackDate, "Fallback:");
     if (matched) return matched;
