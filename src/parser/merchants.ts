@@ -37,6 +37,7 @@ export const MERCHANT_RULES: MerchantRule[] = [
   { pattern: /paytmqr63wr8x/i, merchant: "Golgappa Corner", category: "dining" },
   { pattern: /q524801717/i, merchant: "Kolkata Kathi Roll", category: "dining" },
   { pattern: /q321269231|udupi/i, merchant: "Sri Udupi Food Hub", category: "dining" },
+  { pattern: /\*+6993@ybl|q832196993|\bjanarul\s+mollick\b/i, merchant: "Janarul Mollick", category: "dining" },
   { pattern: /cafe|restaurant|bakery|biryani/i, merchant: "Food & Dining", category: "dining" },
 
   // 2. Groceries & Quick Commerce
