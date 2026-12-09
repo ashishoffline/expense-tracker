@@ -15,17 +15,22 @@ const MONTH_SHORT = [
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
 ];
 
-let inrFormatter: Intl.NumberFormat | null = null;
-
 function formatINR(amt: number): string {
-  if (!inrFormatter) {
-    inrFormatter = new Intl.NumberFormat("en-IN", {
-      style: "currency",
-      currency: "INR",
-      maximumFractionDigits: 2,
-    });
+  const val = Number.isFinite(amt) ? amt : 0;
+  const [intPart, decPart] = Math.abs(val).toFixed(2).split(".");
+  let grouped = intPart;
+  if (intPart.length > 3) {
+    const last3 = intPart.slice(-3);
+    const rest = intPart.slice(0, -3);
+    let prefix = "";
+    for (let i = rest.length; i > 0; i -= 2) {
+      const start = Math.max(0, i - 2);
+      prefix = (start > 0 ? "," : "") + rest.slice(start, i) + prefix;
+    }
+    grouped = `${prefix},${last3}`;
   }
-  return inrFormatter.format(amt);
+  const sign = val < 0 && (intPart !== "0" || decPart !== "00") ? "-₹" : "₹";
+  return `${sign}${grouped}.${decPart}`;
 }
 
 function escapeHtml(value: string): string {
