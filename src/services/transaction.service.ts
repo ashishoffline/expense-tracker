@@ -307,6 +307,7 @@ export interface TransactionDetail {
   categoryName: string;
   categoryIcon: string;
   accountName: string | null;
+  exclude: boolean;
 }
 
 export interface CategoryItem {
@@ -360,12 +361,16 @@ function getMonthDateRange(year: number, month: number): { start: string; end: s
 }
 
 function aggregateMonthlyStats(transactions: TransactionDetail[]) {
+  let includedCount = 0;
   let totalDebit = 0;
   let totalCredit = 0;
   const categoryMap = new Map<string, CategoryBreakdown>();
   const merchantMap = new Map<string, MerchantBreakdown>();
 
   for (const t of transactions) {
+    if (t.exclude) continue;
+    includedCount += 1;
+
     const amt = t.amount ?? 0;
     if (t.type === "CREDIT") {
       totalCredit += amt;
@@ -410,7 +415,7 @@ function aggregateMonthlyStats(transactions: TransactionDetail[]) {
 
   return {
     kpi: {
-      totalCount: transactions.length,
+      totalCount: includedCount,
       totalDebit: round2(totalDebit),
       totalCredit: round2(totalCredit),
     },
@@ -420,7 +425,7 @@ function aggregateMonthlyStats(transactions: TransactionDetail[]) {
 }
 
 /**
- * Returns all individual non-excluded transactions in [monthStart, nextMonthStart).
+ * Returns all transactions (including excluded rows) in [monthStart, nextMonthStart).
  */
 export async function getTransactions(
   db: D1Database,
@@ -441,11 +446,12 @@ export async function getTransactions(
         t.category,
         COALESCE(c.name, t.category) as category_name,
         COALESCE(c.icon, '📦') as category_icon,
-        a.display_name as account_name
+        a.display_name as account_name,
+        t.exclude
       FROM transactions t
       LEFT JOIN categories c ON t.category = c.id
       LEFT JOIN accounts a ON t.account_id = a.id
-      WHERE t.transaction_date >= ? AND t.transaction_date < ? AND t.exclude = 0
+      WHERE t.transaction_date >= ? AND t.transaction_date < ?
       ORDER BY t.transaction_date DESC`
     )
     .bind(monthStart, nextMonthStart)
@@ -462,6 +468,7 @@ export async function getTransactions(
       category_name: string;
       category_icon: string;
       account_name: string | null;
+      exclude: number;
     }>();
 
   return results.map((r) => ({
@@ -477,6 +484,7 @@ export async function getTransactions(
     categoryName: r.category_name,
     categoryIcon: r.category_icon,
     accountName: r.account_name,
+    exclude: r.exclude === 1,
   }));
 }
 

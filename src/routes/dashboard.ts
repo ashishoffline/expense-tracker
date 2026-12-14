@@ -159,7 +159,7 @@ export async function renderDashboardHtml(c: Context<{ Bindings: Env }>): Promis
       .join("");
 
     const transactionRowsHtml = transactions.length === 0
-      ? `<tr><td colspan="6" class="text-center py-8 text-slate-400">No transactions recorded for ${MONTH_NAMES[parseInt(selectedMonth, 10) - 1]} ${selectedYear}.</td></tr>`
+      ? `<tr><td colspan="7" class="text-center py-8 text-slate-400">No transactions recorded for ${MONTH_NAMES[parseInt(selectedMonth, 10) - 1]} ${selectedYear}.</td></tr>`
       : transactions.map((t) => {
         const isDebit = t.type !== "CREDIT";
         const amtClass = isDebit ? "text-slate-100" : "text-emerald-400";
@@ -168,9 +168,11 @@ export async function renderDashboardHtml(c: Context<{ Bindings: Env }>): Promis
         const userBadge = t.sourceUser
           ? `<span class="px-2 py-0.5 rounded text-xs bg-slate-800 text-slate-300 font-mono">${escapeHtml(t.sourceUser)}</span>`
           : "";
+        const rowClass = t.exclude ? "opacity-50" : "";
+        const strikeClass = t.exclude ? "line-through" : "";
 
         return `
-            <tr class="border-b border-slate-800 hover:bg-slate-800/40 transition">
+            <tr class="border-b border-slate-800 hover:bg-slate-800/40 transition ${rowClass}">
               <td class="py-3 px-4 text-xs text-slate-400 whitespace-nowrap font-mono">${dateStr}</td>
               <td class="py-3 px-4 text-sm font-medium text-slate-100">
                 ${escapeHtml(t.merchant)}
@@ -191,7 +193,16 @@ export async function renderDashboardHtml(c: Context<{ Bindings: Env }>): Promis
                 ${t.accountName || '<span class="text-slate-600">-</span>'}
               </td>
               <td class="py-3 px-4 text-xs text-center">${userBadge}</td>
-              <td class="py-3 px-4 text-sm font-semibold text-right ${amtClass} whitespace-nowrap">
+              <td class="py-3 px-4 text-center">
+                <input
+                  type="checkbox"
+                  ${t.exclude ? "checked" : ""}
+                  onchange="toggleExclude('${t.id}', this)"
+                  aria-label="Exclude transaction"
+                  class="h-4 w-4 rounded border-slate-600 bg-slate-800 accent-indigo-500 cursor-pointer"
+                />
+              </td>
+              <td class="py-3 px-4 text-sm font-semibold text-right ${amtClass} ${strikeClass} whitespace-nowrap">
                 ${amtPrefix}${formatINR(t.amount || 0)}
               </td>
             </tr>
@@ -295,13 +306,21 @@ export async function renderDashboardHtml(c: Context<{ Bindings: Env }>): Promis
           <h2 class="text-base font-semibold text-white">Individual Transactions</h2>
           <p class="text-xs text-slate-400">All parsed expenses for ${MONTH_NAMES[parseInt(selectedMonth, 10) - 1]} ${selectedYear}</p>
         </div>
-        <input 
-          type="text" 
-          id="searchInput" 
-          placeholder="Filter by merchant or category..." 
-          class="bg-slate-800 border border-slate-700 text-xs text-slate-200 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-full sm:w-64"
-          onkeyup="filterTable()"
-        />
+        <div class="flex items-center gap-2 w-full sm:w-auto">
+          <button
+            id="refreshTotalsBtn"
+            type="button"
+            onclick="window.location.reload()"
+            class="hidden px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium whitespace-nowrap transition"
+          >↻ Refresh totals</button>
+          <input 
+            type="text" 
+            id="searchInput" 
+            placeholder="Filter by merchant or category..." 
+            class="bg-slate-800 border border-slate-700 text-xs text-slate-200 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-full sm:w-64"
+            onkeyup="filterTable()"
+          />
+        </div>
       </div>
 
       <div class="overflow-x-auto">
@@ -313,6 +332,7 @@ export async function renderDashboardHtml(c: Context<{ Bindings: Env }>): Promis
               <th class="py-3 px-4">Category</th>
               <th class="py-3 px-4">Account / Card</th>
               <th class="py-3 px-4 text-center">User</th>
+              <th class="py-3 px-4 text-center">Exclude</th>
               <th class="py-3 px-4 text-right">Amount</th>
             </tr>
           </thead>
@@ -348,6 +368,19 @@ export async function renderDashboardHtml(c: Context<{ Bindings: Env }>): Promis
       });
     }
 
+    async function patchTransaction(id, payload) {
+      const res = await fetch('/transactions/' + id, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || ('HTTP ' + res.status));
+      }
+      document.getElementById('refreshTotalsBtn')?.classList.remove('hidden');
+    }
+
     async function updateCategory(id, selectEl) {
       const originalValue = selectEl.getAttribute('data-prev') || selectEl.value;
       const newCategory = selectEl.value;
@@ -356,17 +389,8 @@ export async function renderDashboardHtml(c: Context<{ Bindings: Env }>): Promis
       selectEl.disabled = true;
       selectEl.style.opacity = '0.5';
       try {
-        const res = await fetch('/transactions/' + id, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ category: newCategory })
-        });
-        const data = await res.json();
-        if (!res.ok || !data.success) {
-          throw new Error(data.error || ('HTTP ' + res.status));
-        }
+        await patchTransaction(id, { category: newCategory });
         selectEl.setAttribute('data-prev', newCategory);
-        // Refresh page briefly or show visual confirmation
         selectEl.classList.add('ring-2', 'ring-emerald-500');
         setTimeout(() => {
           selectEl.classList.remove('ring-2', 'ring-emerald-500');
@@ -377,6 +401,23 @@ export async function renderDashboardHtml(c: Context<{ Bindings: Env }>): Promis
       } finally {
         selectEl.disabled = false;
         selectEl.style.opacity = '1';
+      }
+    }
+
+    async function toggleExclude(id, checkboxEl) {
+      const excluded = checkboxEl.checked;
+      const row = checkboxEl.closest('tr');
+      const amtCell = row?.cells?.[row.cells.length - 1];
+      checkboxEl.disabled = true;
+      try {
+        await patchTransaction(id, { exclude: excluded });
+        row?.classList.toggle('opacity-50', excluded);
+        amtCell?.classList.toggle('line-through', excluded);
+      } catch (err) {
+        alert('Failed to update exclude flag: ' + (err.message || err));
+        checkboxEl.checked = !excluded;
+      } finally {
+        checkboxEl.disabled = false;
       }
     }
   </script>
