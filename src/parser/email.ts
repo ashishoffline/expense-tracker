@@ -177,4 +177,18 @@ export const EMAIL_REGISTRY: BankTemplateGroup[] = [
       },
     ],
   },
+
+  // SLICE SMALL FINANCE BANK
+  {
+    bank: "SLICE",
+    senderMatch: /SLICE/i,
+    templates: [
+      {
+        name: "Slice Credit Card UPI Email Alert",
+        type: "DEBIT",
+        method: "UPI",
+        regex: /(?:₹|Rs\.?|INR)\s*(?<amount>[\d,.]+)\s+spent\s+on\s+your\s+slice\s+credit\s+card\s+[xX*]*(?<last4>\d{4})\s+via\s+UPI\.?\s+Transaction\s+date\s+(?<date>\d{2}-[A-Za-z]{3}-\d{2,4})\s+To\s+(?<merchant>[^\r\n]+?)(?=\s+RRN\b|\r|\n|$)/i,
+      },
+    ],
+  },
 ];
